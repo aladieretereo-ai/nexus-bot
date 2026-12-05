@@ -1,7 +1,5 @@
 fastapi
 uvicorn
 requests
-pandas
-ta
-yfinance
+
 
