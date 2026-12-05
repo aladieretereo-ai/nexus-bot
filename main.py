@@ -1,93 +1,106 @@
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 import requests
-import pandas as pd
-import ta
-import yfinance as yf
+import math
 
 app = FastAPI()
 
-CRIPTO = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT"]
-FOREX = {
-    "EURUSD": "EURUSD=X",
-    "GBPUSD": "GBPUSD=X",
-    "USDJPY": "USDJPY=X",
-    "ORO_XAU": "GC=F"
+PARES = {
+    "BTCUSDT": {"kraken": "XBTUSD", "res": "XXBTZUSD", "nombre": "Bitcoin (BTC/USD)"},
+    "ETHUSDT": {"kraken": "ETHUSD", "res": "XETHZUSD", "nombre": "Ethereum (ETH/USD)"},
+    "SOLUSDT": {"kraken": "SOLUSD", "res": "SOLUSD", "nombre": "Solana (SOL/USD)"},
+    "XRPUSDT": {"kraken": "XRPUSD", "res": "XXRPZUSD", "nombre": "Ripple (XRP/USD)"},
+    "ADAUSDT": {"kraken": "ADAUSD", "res": "ADAUSD", "nombre": "Cardano (ADA/USD)"}
 }
-BINANCE_BASE = "https://" + "data-api." + "binance.vision" + "/api/v3"
 
-def analizar_df(df: pd.DataFrame, simbolo: str, intervalo: str):
-    rsi = ta.momentum.RSIIndicator(df["close"], window=7).rsi().iloc[-1]
-    bb = ta.volatility.BollingerBands(df["close"], window=14, window_dev=2)
-    bb_alta = bb.bollinger_hband().iloc[-1]
-    bb_baja = bb.bollinger_lband().iloc[-1]
-    precio = float(df["close"].iloc[-1])
+KRAKEN_API = "https://" + "api.kraken.com" + "/0/public"
 
-    if rsi < 28 and precio <= bb_baja * 1.0005:
-        direccion = "COMPRA (SUBE) 🟢"
-        confianza = "Alta (Rebote en soporte + Sobreventa)"
-    elif rsi > 72 and precio >= bb_alta * 0.9995:
-        direccion = "VENTA (BAJA) 🔴"
-        confianza = "Alta (Rechazo en resistencia + Sobrecompra)"
-    elif rsi < 45:
-        direccion = "COMPRA (SUBE) 🟢"
-        confianza = "Media (Impulso alcista 1m)"
-    else:
-        direccion = "VENTA (BAJA) 🔴"
-        confianza = "Media (Impulso bajista 1m)"
-
-    return {
-        "activo": simbolo,
-        "precio": round(precio, 5),
-        "rsi": round(rsi, 2),
-        "direccion": direccion,
-        "confianza": confianza,
-        "vencimiento": intervalo
-    }
+def calcular_rsi(cierres, periodo=7):
+    ganancias, perdidas = [], []
+    for i in range(1, len(cierres)):
+        diff = cierres[i] - cierres[i - 1]
+        ganancias.append(max(diff, 0))
+        perdidas.append(max(-diff, 0))
+    avg_g = sum(ganancias[-periodo:]) / periodo
+    avg_p = sum(perdidas[-periodo:]) / periodo
+    if avg_p == 0:
+        return 100.0
+    rs = avg_g / avg_p
+    return 100 - (100 / (1 + rs))
 
 @app.get("/api/precios")
 def listar_precios():
     datos = []
-    for c in CRIPTO:
-        r = requests.get(f"{BINANCE_BASE}/ticker/24hr?symbol={c}").json()
-        datos.append({
-            "simbolo": c,
-            "tipo": "CRIPTO 24/7",
-            "precio": round(float(r["lastPrice"]), 4),
-            "cambio": round(float(r["priceChangePercent"]), 2)
-        })
-    for nombre, ticker in FOREX.items():
-        try:
-            hist = yf.Ticker(ticker).history(period="2d", interval="1h")
-            if len(hist) >= 2:
-                actual = float(hist["Close"].iloc[-1])
-                previo = float(hist["Close"].iloc[-2])
-                cambio = ((actual - previo) / previo) * 100
+    pares_str = ",".join([v["kraken"] for v in PARES.values()])
+    try:
+        r = requests.get(f"{KRAKEN_API}/Ticker?pair={pares_str}", timeout=8).json()
+        res = r.get("result", {})
+        for codigo, info in PARES.items():
+            item = res.get(info["res"]) or res.get(info["kraken"])
+            if item:
+                actual = float(item["c"][0])
+                apertura = float(item["o"])
+                cambio = ((actual - apertura) / apertura) * 100 if apertura else 0
                 datos.append({
-                    "simbolo": nombre,
-                    "tipo": "FOREX REAL (L-V)",
-                    "precio": round(actual, 5),
+                    "simbolo": codigo,
+                    "tipo": info["nombre"],
+                    "precio": round(actual, 4),
                     "cambio": round(cambio, 2)
                 })
-        except Exception:
-            pass
+    except Exception as e:
+        return {"error": str(e)}
     return datos
 
 @app.get("/api/analizar/{simbolo}")
 def analizar_activo(simbolo: str, tiempo: str = "1m"):
-    if simbolo in CRIPTO:
-        url = f"{BINANCE_BASE}/klines?symbol={simbolo}&interval={tiempo}&limit=40"
-        res = requests.get(url).json()
-        df = pd.DataFrame(res, columns=[
-            "time", "open", "high", "low", "close", "volume",
-            "ct", "qav", "nt", "tbv", "tqv", "ig"
-        ])
-        df["close"] = df["close"].astype(float)
-        return analizar_df(df, simbolo, tiempo)
-    elif simbolo in FOREX:
-        hist = yf.Ticker(FOREX[simbolo]).history(period="1d", interval=tiempo)
-        df = pd.DataFrame({"close": hist["Close"].values})
-        return analizar_df(df, simbolo, tiempo)
+    info = PARES.get(simbolo, PARES["BTCUSDT"])
+    minutos = int(tiempo.replace("m", ""))
+    try:
+        url = f"{KRAKEN_API}/OHLC?pair={info['kraken']}&interval={minutos}"
+        r = requests.get(url, timeout=8).json()
+        res = r.get("result", {})
+        velas = res.get(info["res"]) or res.get(info["kraken"])
+        cierres = [float(v[4]) for v in velas[-30:]]
+        
+        precio = cierres[-1]
+        rsi = calcular_rsi(cierres, periodo=7)
+        
+        ventana = cierres[-14:]
+        media = sum(ventana) / len(ventana)
+        desv = math.sqrt(sum((x - media) ** 2 for x in ventana) / len(ventana))
+        bb_alta = media + (2 * desv)
+        bb_baja = media - (2 * desv)
+
+        if rsi < 30 and precio <= bb_baja * 1.001:
+            direccion = "COMPRA (SUBE) 🟢"
+            confianza = "Alta (Sobreventa + Soporte BB)"
+        elif rsi > 70 and precio >= bb_alta * 0.999:
+            direccion = "VENTA (BAJA) 🔴"
+            confianza = "Alta (Sobrecompra + Resistencia BB)"
+        elif rsi < 48:
+            direccion = "COMPRA (SUBE) 🟢"
+            confianza = "Media (Impulso alcista 1m)"
+        else:
+            direccion = "VENTA (BAJA) 🔴"
+            confianza = "Media (Impulso bajista 1m)"
+
+        return {
+            "activo": info["nombre"],
+            "precio": round(precio, 4),
+            "rsi": round(rsi, 2),
+            "direccion": direccion,
+            "confianza": confianza,
+            "vencimiento": tiempo
+        }
+    except Exception as e:
+        return {
+            "activo": simbolo,
+            "precio": 0,
+            "rsi": 0,
+            "direccion": "REINTENTAR ⚠️",
+            "confianza": f"Error de red: {str(e)}",
+            "vencimiento": tiempo
+        }
 
 @app.get("/", response_class=HTMLResponse)
 def servir_interfaz():
