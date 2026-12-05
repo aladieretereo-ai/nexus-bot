@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus AI Signals</title>
+    <script src="https://telegram.org"></script>/js/telegram-web-app.js
+    <style>
+        body { background-color: #0d0c0a; color: #e5d8b0; font-family: sans-serif; margin: 0; padding: 16px; }
+        .header { text-align: center; font-size: 20px; font-weight: bold; letter-spacing: 2px; margin-bottom: 12px; color: #d4af37; }
+        .strategy-box { background: #1a1814; border: 1px solid #3b3322; border-radius: 8px; padding: 12px; display: flex; justify-content: space-between; margin-bottom: 16px; font-size: 14px; }
+        select { background: #26221b; color: #e5d8b0; border: 1px solid #d4af37; border-radius: 4px; padding: 4px; }
+        .asset-item { display: flex; justify-content: space-between; padding: 14px 10px; border-bottom: 1px solid #221f19; cursor: pointer; }
+        .asset-item.selected { background-color: #241f16; border-left: 3px solid #d4af37; }
+        .positive { color: #2ebd85; }
+        .negative { color: #f6465d; }
+        .btn-analyze { width: 100%; background: linear-gradient(90deg, #8c6d23, #d4af37); color: #000; font-weight: bold; border: none; padding: 16px; border-radius: 8px; font-size: 16px; margin-top: 20px; cursor: pointer; }
+        .result-card { background: #1a1814; border: 1px solid #d4af37; border-radius: 8px; padding: 16px; margin-top: 16px; display: none; text-align: center; }
+    </style>
+</head>
+<body>
+    <div class="header">🌿 NEXUS AI 🌿</div>
+    
+    <div class="strategy-box">
+        <span>Estrategia: <b>Aurum RSI+BB</b></span>
+        <span>Vencimiento: 
+            <select id="timeframe">
+                <option value="1m">1 min</option>
+                <option value="3m" selected>3 min</option>
+                <option value="5m">5 min</option>
+            </select>
+        </span>
+    </div>
+
+    <div id="asset-list">Cargando mercado...</div>
+
+    <div id="result-card" class="result-card">
+        <h3 id="res-title" style="margin:0 0 8px 0;"></h3>
+        <div id="res-direction" style="font-size: 22px; font-weight: bold; margin: 10px 0;"></div>
+        <div id="res-details" style="font-size: 13px; color: #a89f88;"></div>
+    </div>
+
+    <button id="analyze-btn" class="btn-analyze" onclick="analizarSeleccionado()">⚡ ANALIZAR BTCUSDT</button>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        let activoSeleccionado = "BTCUSDT";
+
+        async function cargarMercado() {
+            const res = await fetch('/api/precios');
+            const activos = await res.json();
+            const contenedor = document.getElementById('asset-list');
+            contenedor.innerHTML = '';
+
+            activos.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'asset-item' + (item.simbolo === activoSeleccionado ? ' selected' : '');
+                const colorClase = item.cambio >= 0 ? 'positive' : 'negative';
+                const signo = item.cambio >= 0 ? '+' : '';
+                
+                div.innerHTML = `
+                    <div><strong>${item.simbolo}</strong><br><small style="color:#777">SPOT / REAL</small></div>
+                    <div style="text-align:right">
+                        <div>${item.precio}</div>
+                        <small class="${colorClase}">${signo}${item.cambio}%</small>
+                    </div>
+                `;
+                div.onclick = () => {
+                    activoSeleccionado = item.simbolo;
+                    document.getElementById('analyze-btn').innerText = `⚡ ANALIZAR ${activoSeleccionado}`;
+                    cargarMercado();
+                };
+                contenedor.appendChild(div);
+            });
+        }
+
+        async function analizarSeleccionado() {
+            const btn = document.getElementById('analyze-btn');
+            const tiempo = document.getElementById('timeframe').value;
+            btn.innerText = "⏳ ANALIZANDO MERCADO...";
+            btn.disabled = true;
+
+            const res = await fetch(`/api/analizar/${activoSeleccionado}?tiempo=${tiempo}`);
+            const data = await res.json();
+
+            const card = document.getElementById('result-card');
+            card.style.display = 'block';
+            document.getElementById('res-title').innerText = `${data.activo} (${data.vencimiento})`;
+            document.getElementById('res-direction').innerText = data.direccion;
+            document.getElementById('res-details').innerText = `Precio: ${data.precio} | RSI(14): ${data.rsi} | ${data.confianza}`;
+
+            btn.innerText = `⚡ ANALIZAR ${activoSeleccionado}`;
+            btn.disabled = false;
+        }
+
+        cargarMercado();
+        setInterval(cargarMercado, 10000);
+    </script>
+</body>
+</html>
