@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Nexus AI Signals</title>
-    <script src="https://telegram.org"></script>/js/telegram-web-app.js
+    <script src="https://telegram.org"></script>
     <style>
         body { background-color: #0d0c0a; color: #e5d8b0; font-family: sans-serif; margin: 0; padding: 16px; }
         .header { text-align: center; font-size: 20px; font-weight: bold; letter-spacing: 2px; margin-bottom: 12px; color: #d4af37; }
@@ -22,11 +22,11 @@
     <div class="header">🌿 NEXUS AI 🌿</div>
     
     <div class="strategy-box">
-        <span>Estrategia: <b>Aurum RSI+BB</b></span>
+        <span>Estrategia: <b>Aurum 1M</b></span>
         <span>Vencimiento: 
             <select id="timeframe">
-                <option value="1m">1 min</option>
-                <option value="3m" selected>3 min</option>
+                <option value="1m" selected>1 min</option>
+                <option value="3m">3 min</option>
                 <option value="5m">5 min</option>
             </select>
         </span>
@@ -43,8 +43,9 @@
     <button id="analyze-btn" class="btn-analyze" onclick="analizarSeleccionado()">⚡ ANALIZAR BTCUSDT</button>
 
     <script>
-        const tg = window.Telegram.WebApp;
-        tg.expand();
+        if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.expand();
+        }
 
         let activoSeleccionado = "BTCUSDT";
 
@@ -61,7 +62,7 @@
                 const signo = item.cambio >= 0 ? '+' : '';
                 
                 div.innerHTML = `
-                    <div><strong>${item.simbolo}</strong><br><small style="color:#777">SPOT / REAL</small></div>
+                    <div><strong>${item.simbolo}</strong><br><small style="color:#777">${item.tipo}</small></div>
                     <div style="text-align:right">
                         <div>${item.precio}</div>
                         <small class="${colorClase}">${signo}${item.cambio}%</small>
@@ -89,7 +90,7 @@
             card.style.display = 'block';
             document.getElementById('res-title').innerText = `${data.activo} (${data.vencimiento})`;
             document.getElementById('res-direction').innerText = data.direccion;
-            document.getElementById('res-details').innerText = `Precio: ${data.precio} | RSI(14): ${data.rsi} | ${data.confianza}`;
+            document.getElementById('res-details').innerText = `Precio: ${data.precio} | RSI(7): ${data.rsi} | ${data.confianza}`;
 
             btn.innerText = `⚡ ANALIZAR ${activoSeleccionado}`;
             btn.disabled = false;
